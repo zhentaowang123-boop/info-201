@@ -1,0 +1,506 @@
+---
+title: "Household Income and Sleep Deprivation in King County"
+format:
+  dashboard:
+    theme: cosmo
+    embed-resources: true
+    code-fold: true
+    code-summary: "Show R code"
+execute:
+  warning: false
+  message: false
+---
+
+# Project Overview
+
+## Row {height="360px"}
+
+### Topic Overview --- Miguel to expand
+
+**Background**
+
+We believe in today’s modern culture, sleep is often overlooked as a personal choice and based on one's lifestyle or time management. However I think this view ignores that sleep is actually a luxury which is determined by social economic factors. Our project aims to find and visualize disparities in sleep deprivation across different social economic trends. Our goal is to shift this individualized perspective of sleep and frame it into a more public health problem connected to economic inequalities that are disproportionately affecting lower-income populations in these neighborhoods. 
+
+Pinpointing where sleep deprivation gives our local leaders and health advocates a roadmap. If there are low-income neighborhoods that deal with heavier burdens of short sleep, than resources can be directed towards those root causes, like housing instability, poor healthcare access, and terrible work schedules. Through interactive visualizations, our goal is to turn census numbers into clear, geographic evidence that in the future helps local decision makers to provide interventions for every community without income being a factor.
+
+Ultimately, we want to know where these disparities cluster geographically. By visualizing, we can understand communities in order to implement/build systemic solutions to hopefully bring awareness to groups that have power to take action. We hope our data analysis encourages a more positive shift towards better resource allocation, structural change, and importantly more public health ideas that are measurable and accessible for everyone, regardless of their economic status.
+
+
+### Research Questions and Data Sources
+
+**Research Questions**
+
+1.  How does the average sleep deprivation rate differ across low-, medium-, and high-income Census Tracts in King County?
+
+2.  Is there a relationship between median household income and sleep deprivation rates across Census Tracts in King County?
+
+3.  How much variation in sleep deprivation rates exists within each income group in King County?
+
+**Data Sources**
+
+1.  CDC PLACES (Sleep Deprivation Data): https://data.cdc.gov/d/cwsq-ngmh
+
+2.  U.S. Census Bureau ACS 2024 (Median Household Income): https://data.census.gov/table/ACSDT5Y2024.B19013
+
+## Row {height="620px"}
+
+### CDC PLACES --- Original Data and Methods
+
+Finding the Data
+
+**CDC PLACES Data**
+
+**Data Source**
+
+Our first dataset comes from CDC PLACES, a public health program run by the Centers for Disease Control and Prevention (CDC). We selected the 2025 Census Tract release. PLACES combines real survey data from the Behavioral Risk Factor Surveillance System (BRFSS) with Census population and American Community Survey (ACS) information to estimate health measures for small geographic areas. The CDC uses a statistical method called multilevel regression and poststratification (MRP). This makes the dataset useful for studying neighborhoods, although the numbers are modeled estimates rather than direct observations of everyone in each area. The short sleep duration measure in this release is based on 2022 BRFSS data.
+
+Source: <https://data.cdc.gov/d/cwsq-ngmh>
+
+**Data Meaning**
+
+The dataset reports the estimated percentage of adults who usually sleep less than seven hours per night. Our project explores whether neighborhoods with lower incomes tend to have higher rates of short sleep duration. We focus on King County, Washington, rather than trying to compare all U.S. neighborhoods at once. These data describe geographic areas, not the sleep habits of particular people.
+
+**Data Join**
+
+We will use `LocationID`, the Census Tract identifier, to match the CDC data with household income data from the Census Bureau. Both data sources refer to the same geographic units, so a shared ID lets us add income information to the sleep estimates without matching individual survey respondents.
+
+```{r}
+#| output: false
+library(tidyverse)
+
+cdc_df <- read_csv("PLACES__Local_Data_for_Better_Health,_Census_Tract_Data,_2025_release_20261103.csv")
+
+glimpse(cdc_df)
+```
+
+**Data Observations**
+
+The downloaded CDC file contains 1,770 rows and 24 columns. The key columns for our project are `LocationID` (Census Tract ID), `CountyName` (county), `MeasureId` (the health measure code), `Data_Value` (estimated prevalence in percent), and `Low_Confidence_Limit` and `High_Confidence_Limit` (uncertainty bounds). For example, Census Tract 53033003602 in King County has a `Data_Value` of 27.7, meaning an estimated 27.7% of adults have short sleep duration.
+
+**Data Issues**
+
+The downloaded CDC file includes only the `SLEEP` measure. There are no missing `LocationID` or `Data_Value` values, and its `Data_Value` percentages all fall between 0 and 100. However, the data are model-based estimates, so they should not be treated as exact observations of every resident. We should also keep in mind that the measure is based on 2022 survey data even though the file is labeled as a 2025 release.
+
+```{r}
+#| output: false
+sum(is.na(cdc_df$LocationID))
+sum(is.na(cdc_df$Data_Value))
+cdc_df |> count(MeasureId)
+cdc_df |> filter(Data_Value < 0 | Data_Value > 100)
+```
+
+## Row {height="610px"}
+
+### U.S. Census ACS --- Original Data and Methods
+
+**Data Source**
+
+Our second dataset comes from the U.S. Census Bureau's American Community Survey (ACS). We use the 2024 ACS 5-Year Estimates, specifically Table B19013. This dataset provides median household income for different Census Tracts. The Census Bureau is a reliable source because it collects official population and socioeconomic information through nationwide surveys.
+
+Source: https://data.census.gov/table/ACSDT5Y2024.B19013
+
+**Data Meaning**
+
+We selected the median household income estimates for Census Tracts in King County, Washington. A median is the middle value of household incomes in an area, not the income of every person living there. This gives us a neighborhood-level socioeconomic measure to compare with the CDC's estimates of short sleep duration. Both are area-level data, so any relationship we find will be an association between neighborhoods, not proof that someone's individual income causes them to sleep less.
+
+**Data Join**
+
+We converted the downloaded ACS table from wide format to long format before loading it into R. In our long-format file, each row is one Census Tract and the identifier is named `LocationID`, matching the CDC file. The original ACS download and this cleaned file should both be retained because the format conversion was completed outside this QMD.
+
+```{r}
+#| output: false
+acs_df <- read_csv("ACS_2024_King_County_Income_Long.csv")
+
+glimpse(acs_df)
+```
+
+**Data Observations**
+
+The cleaned ACS file contains 495 rows and 8 columns. Relevant columns are `LocationID` (Census Tract ID), `Census_Tract` (tract label), `Median_Household_Income` (numeric income estimate), `Income_Original` (the original displayed value), and `Income_MOE` (numeric margin of error). For example, Census Tract 1.01 has a median household income estimate of \$69,577 and a margin of error of \$14,341.
+
+**Data Issues**
+
+The cleaned ACS file has 22 rows without an exact numeric `Median_Household_Income` value: 20 have the original value `250,000+`, and 2 have `-`. These are not necessarily missing households; some values are top-coded or not available as precise estimates. The file has no missing `LocationID` values. Because of these limitations and the reported income margins of error, we should avoid treating all income figures as exact.
+
+```{r}
+#| output: false
+sum(is.na(acs_df$LocationID))
+sum(is.na(acs_df$Median_Household_Income))
+acs_df |>
+  filter(is.na(Median_Household_Income)) |>
+  count(Income_Original)
+```
+
+## Row {height="560px"}
+
+### Joining the Two Datasets --- Original Analysis
+
+Joining the Data
+
+**Filtering the CDC Data**
+
+```{r}
+#| output: false
+cdc_king <- cdc_df |>
+  filter(CountyName == "King")
+
+glimpse(cdc_king)
+```
+
+**Joining the Two Datasets**
+
+We used a left join with `LocationID` as the common Census Tract identifier. This keeps every King County record from the CDC file and adds matching income information from the ACS file. No extra change to `LocationID` types was needed for these particular CSV files because both were read as numeric values and contain exact matching IDs. Geographical identifiers should generally be treated as identifiers, not quantities.
+
+```{r}
+#| output: false
+combined_df <- cdc_king |>
+  left_join(acs_df, by = "LocationID")
+
+glimpse(combined_df)
+```
+
+**Preview of the Joined Data**
+
+```{r}
+combined_df |>
+  select(LocationID, CountyName, Data_Value, Median_Household_Income) |>
+  head()
+```
+
+**Checking the Joined Data**
+
+The joined file contains 494 rows and 31 columns. All 494 CDC King County tracts have a matching ACS tract. After the join, 21 records have no exact numeric income: 20 are labeled `250,000+` and one is labeled `-` in the ACS source. The extra ACS tract not used in the join has no corresponding CDC record. We will address these income values when cleaning data for analysis.
+
+```{r}
+nrow(combined_df)
+ncol(combined_df)
+sum(is.na(combined_df$Median_Household_Income))
+combined_df |> count(MeasureId)
+combined_df |>
+  filter(is.na(Median_Household_Income)) |>
+  count(Income_Original)
+```
+
+## Row {height="550px"}
+
+### Data Documentation --- Original Text
+
+Data Documentation
+
+**Codebooks and Variable Definitions**
+
+**CDC PLACES Documentation:**
+
+<https://data.cdc.gov/d/cwsq-ngmh>
+
+<https://www.cdc.gov/places/measure-definitions/>
+
+**U.S. Census ACS Documentation:**
+
+<https://api.census.gov/data/2024/acs/acs5/variables/B19013_001E.html>
+
+<https://data.census.gov/table/ACSDT5Y2024.B19013>
+
+**Important Variables**
+
+Some of the most important variables in our combined dataset include `Data_Value`, which represents the estimated percentage of adults who usually sleep less than seven hours per night, and `Median_Household_Income`, which provides the estimated median household income for each Census Tract in King County. We also use `LocationID` to identify geographic areas and join our two datasets. The income margin of error (`Income_MOE`) helps us understand the uncertainty in the ACS estimates.
+
+**Potential Limitations and Human Rights Considerations**
+
+Our combined dataset has some potential limitations. The CDC PLACES data uses modeled estimates rather than directly surveying every person in each Census Tract, so the results may have uncertainty.The ACS dataset records median household income alongside 90% margin of error across local residental communities. After joining the two datasets, we obtained 494 Census Tracts in King County. We then excluded 21 tracts without exact income estimates, leaving 473 tracts for our income-based analysis. Although the dataset is reliable, with standard economic coverage over king county, it also has some missing or non-exact values, especially for areas with household incomes above $250,000, which prevents exact income comparsions among the wealthiest neighborhoods. 
+
+Regarding the eight human rights principles, our project focuses on transparency and accountability by documenting our data sources, cleaning steps, and analysis methods. Privacy and safety are also important because we use geographic-level data instead of individual personal information. Fairness and non-discrimination matter because we should avoid making unfair assumptions about people living in lower-income neighborhoods. We also recognize that our results only show associations between income and sleep deprivation, not direct causes. We aim to present our findings responsibly and provide information that could help communities better understand health inequalities.
+
+## Row {height="260px"}
+
+### Data Context 
+
+First Dataset: Our first dataset comes from the CDC PLACES 2025 Census Tract release. It estimates the percentage of adults aged 18 and older who usually sleep fewer than seven hours per night. The estimates are based on 2022 BRFSS survey data and statistical models that combine survey responses with population information. The downloaded dataset contains 1,770 records, including 494 Census Tracts in King County, Washington. This dataset helps us compare sleep deprivation across neighborhoods, but the values are modeled estimates rather than direct measurements of every resident.
+
+Second Dataset: Our second dataset comes from the U.S. Census Bureau's 2024 American Community Survey 5-Year Estimates, covering 2020 to 2024. We use Table B19013, which provides estimated median household income for each Census Tract. Our processed ACS dataset contains 495 Census Tracts in King County. After joining it with the CDC data, we obtained 494 matched tracts, and 473 remained after removing records without exact income values. This dataset helps us examine socioeconomic differences across neighborhoods, although missing values and margins of error may affect the accuracy of our comparisons.
+
+### Data Ethics and Source Image
+
+Chronic sleep deficiency is not just a minor problem, its a major driver of preventable illness. According to the [National Heart, Lung, and Blood Institute (NHLBI)](https://www.nhlbi.nih.gov/health/sleep-deprivation/health-effects), getting fewer than seven hours of sleep a night increases the risk of heart disease, high blood pressure, diabetes, and impaired cognitive performance, which is why neighborhood-level disparities needs to rise in public attention.
+
+![King County Sleep](king_county_pic.jpg)
+
+# Question 1: Income Group Comparison
+
+This question explores differences in average short sleep duration among low-, medium-, and high-income tracts. The income thresholds below are exploratory categories chosen by our team, not official classifications. The bar chart is the unweighted average of tract estimates, not a population-weighted county prevalence.
+
+## Row {height="55%"}
+
+### Action 1: Removing Missing Income Values
+
+```{r}
+clean_df <- combined_df |>
+  filter(!is.na(Median_Household_Income))
+
+nrow(clean_df)
+```
+
+We removed rows with missing income values so we can compare income with sleep deprivation rates. After cleaning, 473 Census Tracts remained.
+
+### Action 2: Creating Income Groups
+
+```{r}
+income_df <- clean_df |>
+  mutate(Income_Group = case_when(
+    Median_Household_Income < 75000 ~ "Low",
+    Median_Household_Income < 150000 ~ "Medium",
+    TRUE ~ "High"
+  ))
+
+income_df |>
+  count(Income_Group)
+```
+
+We divided Census Tracts into three income groups based on median household income. This will help us compare sleep deprivation rates across different income levels.
+
+### Action 3: Comparing Sleep Deprivation Across Income Groups
+
+```{r}
+income_summary <- income_df |>
+  group_by(Income_Group) |>
+  summarize(
+    Average_Sleep_Deprivation = mean(Data_Value),
+    Number_of_Tracts = n()
+  )
+
+income_summary
+```
+
+We calculated the average sleep deprivation rate for each income group and counted the number of Census Tracts. This helps us compare sleep patterns across different income levels.
+
+## Row {height="45%"}
+
+### Action 4: Visualizing Sleep Deprivation by Income Group
+
+```{r}
+ggplot(income_summary,
+       aes(x = factor(Income_Group, levels = c("Low", "Medium", "High")),
+           y = Average_Sleep_Deprivation)) +
+  geom_col(fill = "steelblue") +
+  labs(
+    title = "Average Sleep Deprivation by Income Group",
+    x = "Income Group",
+    y = "Average Sleep Deprivation (%)"
+  )
+```
+
+The bar chart shows that low-income neighborhoods have the highest average sleep deprivation rate, while high-income neighborhoods have the lowest. This suggests that household income may be associated with sleep deprivation in King County, although it does not prove a causal relationship.
+
+### Question 1 Interpretation --- Miguel to expand
+
+From the 473 Census Tracts for King County, the average sleep time decreases as neighborhood income increases. Low-income tracts have an average sleep duration rate of 34%, followed by medium-income which have 30.4% and then high-income at 27.6%. This serves as a 6.4% difference between low/high income neighborhoods and shows a downward trend in sleep deprivation across higher income neighborhoods. We also excluded 21 King Country Tracts that lacked exact income figures/NA values. Because these tracts were high income (+250,000$), removing them would disproportionately alter the high income section. Including these tracts would have caused the sleep deprivation rate for high income to be lower than 27.6%.
+
+# Question 2: Income and Sleep Relationship
+
+## Row {height="65%"}
+
+### Scatterplot --- Census Tract Income vs. Sleep
+
+This scatterplot places each tract's median household income on the horizontal axis and its estimated short sleep percentage on the vertical axis. We use a scatterplot because both measurements are numeric, rather than dividing them into categories.
+
+```{r}
+if (!requireNamespace("plotly", quietly = TRUE)) {
+  stop("For the interactive scatterplot, run install.packages('plotly')")
+}
+
+scatter_plot <- ggplot(clean_df,
+                       aes(x = Median_Household_Income, y = Data_Value,
+                           text = paste0("Census Tract: ", LocationID,
+                                         "<br>Income: $", Median_Household_Income,
+                                         "<br>Short sleep: ", Data_Value, "%"))) +
+  geom_point(alpha = 0.45, color = "steelblue") +
+  geom_smooth(aes(text = NULL), method = "lm", se = FALSE, color = "darkorange") +
+  labs(
+    title = "Income and Short Sleep by Census Tract",
+    x = "Median household income ($)",
+    y = "Adults with short sleep (%)"
+  )
+
+plotly::ggplotly(scatter_plot, tooltip = "text")
+```
+
+### Pearson Correlation
+
+The correlation coefficient summarizes the direction and strength of the *linear association* between these two numeric measures. It does not establish causation.
+
+```{r}
+income_correlation <- cor(clean_df$Median_Household_Income, clean_df$Data_Value)
+round(income_correlation, 3)
+```
+
+## Row {height="35%"}
+
+### Question 2 Interpretation
+
+The scatterplot shows a downward linear relationship between median household income and adult short sleep rates. As median household income increases, the estimated percentage of adults sleeping less than seven hours generally decreases. The correlation coefficient is approximately -0.71, which indicates a moderately strong negative correlation across King County Census Tracts. However, this does not establish a cause-and-effect relationship because our analysis is observational and does not account for other factors such as healthcare access or housing instability. Since our data represents neighborhoods rather than individuals, we cannot conclude that an individual's income directly determines their sleep duration. 
+
+### Question 2 Methods
+
+We use `cor()` as a new summary statistic because group averages cannot measure the strength of the linear association between two numeric variables. We also use a scatterplot to show the individual census-tract estimates rather than relying only on one summary number.
+
+# Question 3: Variation and Geography
+
+## Row {height="470px"}
+
+### Spread Within Income Groups
+
+A boxplot displays variation inside each group, including medians, quartiles, and possible outliers. This answers a different question from the group-average bar chart.
+
+```{r}
+#| fig-width: 9
+#| fig-height: 5
+#| out-width: "100%"
+ggplot(income_df,
+       aes(x = factor(Income_Group, levels = c("Low", "Medium", "High")),
+           y = Data_Value, fill = Income_Group)) +
+  geom_boxplot(show.legend = FALSE) +
+  labs(title = "Variation in Short Sleep Within Income Groups",
+       x = "Income group", y = "Adults with short sleep (%)")
+```
+
+### Group-Level Variation Summary
+
+```{r}
+income_df |>
+  group_by(Income_Group) |>
+  summarize(
+    Minimum = min(Data_Value),
+    Median = median(Data_Value),
+    Maximum = max(Data_Value),
+    Tracts = n()
+  )
+```
+
+## Row {height="720px"}
+
+### Interactive King County Census Tract Map
+
+We use `tigris` to obtain census tract boundaries and `leaflet` to display an interactive map. Hover over a tract to view its ID and estimated short sleep percentage; zoom and drag to explore geographic differences. This map uses the CDC sleep dataset, including tracts without a usable income estimate, to avoid unnecessary gaps in geographic coverage. The boundary file is from 2020, which may differ from the source data's tract geography.
+
+```{r}
+#| label: prepare-king-tract-map
+#| include: false
+#| message: false
+#| warning: false
+if (!requireNamespace("tigris", quietly = TRUE) ||
+    !requireNamespace("sf", quietly = TRUE) ||
+    !requireNamespace("leaflet", quietly = TRUE)) {
+  stop("For the interactive map, first run install.packages(c('tigris', 'sf', 'leaflet'))")
+}
+
+# Avoid embedding tigris download progress bars in the HTML.
+options(tigris_progress = FALSE, tigris_use_cache = TRUE)
+
+tract_boundaries <- tigris::tracts(
+  state = "WA", county = "King", year = 2020, cb = TRUE
+)
+
+# Preserve the complete census tract code, including any leading zeros.
+sleep_map_data <- cdc_king |>
+  mutate(GEOID = sprintf("%011.0f", LocationID)) |>
+  select(GEOID, Data_Value)
+
+king_map <- tract_boundaries |>
+  left_join(sleep_map_data, by = "GEOID") |>
+  sf::st_transform(4326)
+
+map_palette <- leaflet::colorNumeric(
+  palette = "YlOrRd", domain = king_map$Data_Value, na.color = "#CCCCCC"
+)
+
+map_labels <- paste0(
+  "Census Tract: ", king_map$GEOID,
+  " | Short sleep: ",
+  ifelse(is.na(king_map$Data_Value), "No data", paste0(king_map$Data_Value, "%"))
+)
+```
+
+```{r}
+#| label: display-king-tract-map
+#| echo: true
+#| message: false
+#| warning: false
+leaflet::leaflet(king_map, height = 610,
+                 options = leaflet::leafletOptions(minZoom = 7)) |>
+  leaflet::addPolygons(
+    fillColor = ~map_palette(Data_Value),
+    fillOpacity = 0.85,
+    color = "#555555", weight = 0.45,
+    label = map_labels,
+    highlightOptions = leaflet::highlightOptions(
+      weight = 2, color = "#222222", bringToFront = TRUE
+    )
+  ) |>
+  leaflet::addLegend(
+    position = "bottomright", pal = map_palette,
+    values = ~Data_Value, title = "Short sleep (%)",
+    opacity = 0.85
+  )
+```
+
+## Row {.flow}
+
+### Question 3 Interpretation --- Miguel to complete
+
+From the boxplot, we see that sleep deprivation decreases as neighborhood income rises. Similar trend like our bar chart in question 1, there's variation in each income group. For Low income, it ranges from 26.5% to 39.1% with a median of 34.5% and one outlier at around 27%. Medium income ranges from 25% to 36.8%, with a median of 30.2%. Finally, High income ranges from 22.2% to 32.6%, with a median of 27.4 and a flew outliers at around 22% and 33%. Also some distributions overlap like with high income hitting 32.6$, which is higher than some of the lowest income tracts. This helps us explain that income tiers alone does not fully explain neighborhood sleep differences. 
+
+Looking at the King County Geographical Map, we see that there are higher short sleep rates (dark orange) around South King County regions like Seattle, Seatac, Tukwila, etc. Lower rates are found around the Eastside and Northern suburban areas with places like Bellevue, Kirkland, Redmond, etc. These patterns demonstrate neighborhood analysis rather than individual's sleep habits. 
+
+# Conclusion
+
+## Row
+
+### Findings
+
+In response to our first research question, we found how sleep deprivation differs across income brackets with average short sleep duration declining as neighborhood income rises. Between low and high income neighborhoods, we can confirm that short sleep duration is substantially more concentrated in lower income communities based on our data intepretation above. 
+
+In response to our second research question, we found a rather continuous relationship between income and sleep with our scatterplot showing a moderate to strong relationship in King County. Although, there's a strong negative correlation and with this data being observational, it shows us that income is correlated rather than a sole or direct individual cause, as being confounding variables.
+
+In response to our third research question, both the boxplot and cleropleth map show differences, even within the same income tier. As there's percent wise a lot of variation, geographically I believe were able to see this variation at a different scale where higher short sleep rates can be concentrated between neighborhoods and are able to notice patterns beyond just income. 
+
+### Limitations and Next Steps 
+
+Some limitations include that our datasets do not cover identical measurement periods, like CDC PLACES 2025 models short sleep duration using 2022 BRFSS survey responses while the ACS dataset collected income data from 2020 to 2024. During these years, there were also lots of economic changes such as inflation (from the pandemic) that may have caused mismatch compared to other years. Another is that our datasets report census tracts as estimates rather than individual level records, so our results demonstrate geographic estimates as a group of people rather than proving an individual person's income causes sleep loss. 
+## Row
+
+### Coding Notes --- preserve and extend
+
+The original report uses `filter()`, `mutate()`, `case_when()`, `group_by()`, `summarize()`, and `left_join()`. The updated dashboard adds `cor()` to quantify linear association, `geom_boxplot()` to compare the spread within groups, and geographic boundaries from `tigris::tracts()` with the interactive `leaflet::addPolygons()` map. `tigris` lets us obtain geographic boundaries by GEOID, and `leaflet` makes those tracts explorable through zooming and hover labels, which the original CSV files alone do not provide. The functions listed here are used to answer the project questions, rather than being added only for decoration.
+
+colorNumeric(); for building interactive choropleth polygons and adding color. Learned when searching more about interactive maps. 
+
+tigris R package: Used for retrieving King County shape and to plot tracts on different neighborhoods in King County. Found on Github. 
+
+
+# Group Information
+
+## Row
+
+### Original Group Information
+
+Group Information
+
+#### Group Overview
+
+Our project explores the relationship between median household income and sleep deprivation rates across Census Tracts in King County, Washington.
+
+Teaching Assistant is Yuta Banishky.
+
+Lab Section Time: Wednesday 8:30-9:20
+
+#### Team Members
+
+-Miguel Soto (UW student, [msoto11\@uw.edu](mailto:msoto11@uw.edu), interested in geographically mapping our data out! Interested in learning more about data cleaning.)
+
+-Zhentao Wang (UW student, [zhentao\@uw.edu](mailto:zhentao@uw.edu), interested in exploring how socioeconomic factors relate to sleep deprivation. Enjoys working with data, particularly using R to clean, join, analyze, and visualize datasets to answer research questions.)
+
+Original coding note (second deliverable): As of then, no additional tools were used. See the current dashboard Coding Notes for new tools.
+
+### Collaboration / Final Checks
+
+**MIGUEL AND ZHENTAO --- CHECK:** Verify both full names and emails, finalize the group biographies, and confirm that the report's map actually renders. Separately, save a screenshot/photo of a synchronous collaboration meeting for Peer Evaluation (a message screenshot does not qualify).
